@@ -31,11 +31,30 @@ export default function App() {
   const [user, setUser] = useState<any>(null);
   const [view, setView] = useState<"login" | "cadastro">("login");
   const [turma, setTurma] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(true);
 
-  if (!user) return view === "login" ? <TelaLogin onLogin={setUser} setView={setView} /> : <TelaCadastro onLogin={setUser} setView={setView} />;
-  if (!turma) return <TelaSelecaoTurma onSelect={setTurma} onSair={() => setUser(null)} />;
+  useEffect(() => {
+    const usuarioSalvo = localStorage.getItem("@ControlTear:user");
+    if (usuarioSalvo) setUser(JSON.parse(usuarioSalvo));
+    setCarregando(false);
+  }, []);
 
-  return <TelaPrincipal user={user} turma={turma} onTrocarTurma={() => setTurma(null)} />;
+  const fazerLogin = (dados: any, manter: boolean) => {
+    setUser(dados);
+    if (manter) localStorage.setItem("@ControlTear:user", JSON.stringify(dados));
+  };
+
+  const fazerSair = () => {
+    setUser(null);
+    setTurma(null);
+    localStorage.removeItem("@ControlTear:user");
+  };
+
+  if (carregando) return <div style={containerCenter}>Carregando...</div>;
+  if (!user) return view === "login" ? <TelaLogin onLogin={fazerLogin} setView={setView} /> : <TelaCadastro onLogin={fazerLogin} setView={setView} />;
+  if (!turma) return <TelaSelecaoTurma onSelect={setTurma} onSair={fazerSair} />;
+
+  return <TelaPrincipal user={user} turma={turma} onTrocarTurma={() => setTurma(null)} onSair={fazerSair} />;
 }
 
 // --- TELAS ACESSO ---
@@ -52,11 +71,11 @@ function TelaSelecaoTurma({ onSelect, onSair }: any) {
 }
 
 function TelaLogin({ onLogin, setView }: any) {
-  const [nome, setNome] = useState(""); const [senha, setSenha] = useState("");
+  const [nome, setNome] = useState(""); const [senha, setSenha] = useState(""); const [manter, setManter] = useState(true);
   const entrar = async () => {
     const q = query(collection(db, "usuarios"), where("nome", "==", nome), where("senha", "==", senha));
     const snap = await getDocs(q);
-    if (!snap.empty) onLogin({ id: snap.docs[0].id, ...snap.docs[0].data() });
+    if (!snap.empty) onLogin({ id: snap.docs[0].id, ...snap.docs[0].data() }, manter);
     else alert("Usuário/Senha incorretos!");
   };
   return (
@@ -65,8 +84,13 @@ function TelaLogin({ onLogin, setView }: any) {
       <div style={cardForm}>
         <input style={inStyle} placeholder="Usuário" onChange={e => setNome(e.target.value)} />
         <input style={inStyle} type="password" placeholder="Senha" onChange={e => setSenha(e.target.value)} />
+        <div style={{display:'flex', alignItems:'center', gap:'10px', marginBottom:'15px'}}>
+          <input type="checkbox" checked={manter} onChange={e=>setManter(e.target.checked)} style={{width:'18px', height:'18px'}} />
+          <span style={{fontSize:'14px', color:'#cbd5e1'}}>Manter conectado</span>
+        </div>
         <button onClick={entrar} style={btVerde}>ENTRAR</button>
-        <p onClick={() => setView("cadastro")} style={{color: "#3b82f6", cursor: "pointer", marginTop: '10px'}}>Criar conta</p>
+        <button onClick={() => alert("Digital disponível após login.")} style={{...btSair, width: '100%', marginTop: '10px', border: '1px solid #3b82f6', color: '#3b82f6'}}>DIGITAL 👆</button>
+        <p onClick={() => setView("cadastro")} style={{color: "#3b82f6", cursor: "pointer", marginTop: '15px'}}>Criar conta</p>
       </div>
     </div>
   );
@@ -76,15 +100,15 @@ function TelaCadastro({ onLogin, setView }: any) {
   const [nome, setNome] = useState(""); const [senha, setSenha] = useState(""); const [cargo, setCargo] = useState(CARGOS[0]);
   const cadastrar = async () => {
     const docRef = await addDoc(collection(db, "usuarios"), { nome, senha, funcao: cargo, criadoEm: Timestamp.now() });
-    onLogin({ id: docRef.id, nome, funcao: cargo });
+    onLogin({ id: docRef.id, nome, funcao: cargo }, true);
   };
   return (
     <div style={containerCenter}><div style={cardForm}><h2>Cadastro</h2><input style={inStyle} placeholder="Nome" onChange={e => setNome(e.target.value)} /><select style={inStyle} value={cargo} onChange={e => setCargo(e.target.value)}>{CARGOS.map(c => <option key={c} value={c}>{c}</option>)}</select><input style={inStyle} type="password" placeholder="Senha" onChange={e => setSenha(e.target.value)} /><button onClick={cadastrar} style={btVerde}>CADASTRAR</button><p onClick={() => setView("login")} style={{color: "#94a3b8", cursor: "pointer", marginTop: '10px'}}>Voltar</p></div></div>
   );
 }
 
-// --- TELA PRINCIPAL (ESTILO POWER BI) ---
-function TelaPrincipal({ user, turma, onTrocarTurma }: any) {
+// --- TELA PRINCIPAL (DASHBOARD POWER BI + TUDO REATIVADO) ---
+function TelaPrincipal({ user, turma, onTrocarTurma, onSair }: any) {
   const [aba, setAba] = useState<"lançar" | "historico" | "dash">("lançar");
   const [maquina, setMaquina] = useState("");
   const [motivo, setMotivo] = useState(MOTIVOS[0]);
@@ -96,7 +120,6 @@ function TelaPrincipal({ user, turma, onTrocarTurma }: any) {
   const [paradas, setParadas] = useState<any[]>([]);
   const [dataFiltro, setDataFiltro] = useState(new Date().toISOString().split('T')[0]);
 
-  // Filtros do Dash
   const [filtroMaq, setFiltroMaq] = useState("");
   const [filtroMot, setFiltroMot] = useState("");
 
@@ -140,7 +163,7 @@ function TelaPrincipal({ user, turma, onTrocarTurma }: any) {
     <div style={mainBg}>
       <header style={headerStyle}>
         <div><h4 style={{margin:0, color: "#3b82f6"}}>{user.nome}</h4><small>Turma {turma} | {user.funcao}</small></div>
-        <button onClick={onTrocarTurma} style={btSair}>Turno</button>
+        <button onClick={onTrocarTurma} style={btSair}>TURNO</button>
       </header>
 
       <nav style={navStyle}>
@@ -151,7 +174,7 @@ function TelaPrincipal({ user, turma, onTrocarTurma }: any) {
 
       {aba === "lançar" && (
         <div style={cardForm}>
-          <h3>{editId ? "⚙️ Editar Registro" : "🚀 Nova Ocorrência"}</h3>
+          <h3>{editId ? "⚙️ Editar" : "🚀 Lançar"}</h3>
           <label style={labelStyle}>TEAR</label><input style={inStyle} type="number" value={maquina} onChange={e => setMaquina(e.target.value)} />
           <label style={labelStyle}>MOTIVO</label><select style={inStyle} value={motivo} onChange={e => setMotivo(e.target.value)}>{MOTIVOS.map(m => <option key={m}>{m}</option>)}</select>
           {editId && <>
@@ -171,8 +194,9 @@ function TelaPrincipal({ user, turma, onTrocarTurma }: any) {
               <div style={{display: 'flex', justifyContent: 'space-between'}}><strong>TEAR {p.numTear}</strong>
                 {podeGeral && <div><span onClick={()=>prepararEdicao(p)}>✏️</span> <span onClick={async ()=>{if(confirm("Apagar?")) await deleteDoc(doc(db,"paradas",p.id))}}>🗑️</span></div>}
               </div>
-              <small>{p.motivo}</small><br/>
-              <small style={{opacity: 0.6}}>🛫{p.inicio.toDate().toLocaleTimeString()} {p.fim && `🏁${p.fim.toDate().toLocaleTimeString()}`}</small>
+              <div style={{fontSize:'14px', fontWeight:'bold'}}>{p.motivo}</div>
+              {p.observacao && <small style={{fontStyle:'italic'}}>"{p.observacao}"</small>}
+              <div style={{fontSize:'11px', opacity: 0.6}}>🛫{p.inicio.toDate().toLocaleTimeString()} {p.fim && `🏁${p.fim.toDate().toLocaleTimeString()}`}</div>
               {p.status === "aberta" && podeGeral && <button onClick={()=>updateDoc(doc(db,"paradas",p.id),{status:"finalizada",fim:Timestamp.now()})} style={btFinalizar}>FINALIZAR</button>}
             </div>
           ))}
@@ -183,20 +207,20 @@ function TelaPrincipal({ user, turma, onTrocarTurma }: any) {
         <div>
           <div style={cardForm}>
             <div style={{display: 'flex', gap: '5px', marginBottom: '15px'}}>
-              <select style={{...inStyle, marginBottom:0}} onChange={e=>setFiltroMaq(e.target.value)}><option value="">Todos Teares</option>{Array.from(new Set(paradas.map(p=>p.numTear))).map(m=><option key={m} value={m}>Tear {m}</option>)}</select>
-              <select style={{...inStyle, marginBottom:0}} onChange={e=>setFiltroMot(e.target.value)}><option value="">Todos Motivos</option>{MOTIVOS.map(m=><option key={m} value={m}>{m}</option>)}</select>
+              <select style={{...inStyle, marginBottom:0}} onChange={e=>setFiltroMaq(e.target.value)}><option value="">Teares</option>{Array.from(new Set(paradas.map(p=>p.numTear))).map(m=><option key={m} value={m}>Tear {m}</option>)}</select>
+              <select style={{...inStyle, marginBottom:0}} onChange={e=>setFiltroMot(e.target.value)}><option value="">Motivos</option>{MOTIVOS.map(m=><option key={m} value={m}>{m}</option>)}</select>
             </div>
             <div style={{display: 'flex', gap: '10px', marginBottom: '15px'}}>
               <div style={statCard}><small>TOTAL</small><h2>{paradasFiltradas.length}</h2></div>
               <div style={statCard}><small>MINUTOS</small><h2>{tempoTotal.toFixed(0)}</h2></div>
             </div>
             <div style={{background: '#1e293b', padding: '15px', borderRadius: '15px'}}>
-              <small style={{color: '#3b82f6'}}>TOP MÁQUINAS (Tempo Parado)</small>
+              <small style={{color: '#3b82f6'}}>TOP MÁQUINAS (Minutos)</small>
               {Array.from(new Set(paradasFiltradas.map(p=>p.numTear))).slice(0,3).map(m => {
                 const tempo = paradasFiltradas.filter(p=>p.numTear===m).reduce((a,p)=>p.fim?(p.fim.seconds-p.inicio.seconds)/60+a:a,0);
                 return (
-                  <div key={m} style={{marginTop: '10px'}}>
-                    <div style={{display: 'flex', justifyContent: 'space-between', fontSize: '12px'}}><span>Tear {m}</span><span>{tempo.toFixed(0)} min</span></div>
+                  <div key={m} style={{marginTop: '8px'}}>
+                    <div style={{display: 'flex', justifyContent: 'space-between', fontSize: '11px'}}><span>Tear {m}</span><span>{tempo.toFixed(0)} min</span></div>
                     <div style={{height:'4px', background:'#0f172a', borderRadius:'2px', marginTop:'4px'}}><div style={{width: `${Math.min(100, (tempo/tempoTotal)*100)}%`, height:'100%', background:'#3b82f6', borderRadius:'2px'}}></div></div>
                   </div>
                 );
@@ -204,9 +228,9 @@ function TelaPrincipal({ user, turma, onTrocarTurma }: any) {
             </div>
             <button onClick={()=>{
               const win = window.open("","_blank");
-              win?.document.write(`<html><head><style>table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px}</style></head><body><h2>Relatório Turma ${turma}</h2><table><tr><th>Tear</th><th>Motivo</th><th>Minutos</th></tr>${paradasFiltradas.map(p=>`<tr><td>${p.numTear}</td><td>${p.motivo}</td><td>${p.fim?((p.fim.seconds-p.inicio.seconds)/60).toFixed(0):'Aberto'}</td></tr>`).join('')}</table></body></html>`);
+              win?.document.write(`<html><body style="font-family:sans-serif"><h2>Relatorio Turma ${turma} (${dataFiltro})</h2><table border="1" style="width:100%;border-collapse:collapse"><tr><th>Tear</th><th>Motivo</th><th>Minutos</th></tr>${paradasFiltradas.map(p=>`<tr><td>${p.numTear}</td><td>${p.motivo}</td><td>${p.fim?((p.fim.seconds-p.inicio.seconds)/60).toFixed(0):'Aberto'}</td></tr>`).join('')}</table></body></html>`);
               win?.print();
-            }} style={{...btVerde, marginTop: '15px', background: '#3b82f6'}}>GERAR RELATÓRIO PDF</button>
+            }} style={{...btVerde, marginTop: '15px', background: '#3b82f6'}}>GERAR PDF</button>
           </div>
         </div>
       )}
